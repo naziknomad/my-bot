@@ -13,5 +13,20 @@ export default defineConfig({
 			// запроса, так мы отличаем настоящий webhook от чужих запросов. Тоже секрет.
 			WEBHOOK_SECRET: bindings.secret(),
 		},
+		// Логи запросов и ошибок: Cloudflare → Workers & Pages → my-bot → Observability
+		observability: {
+			logs: {
+				enabled: true,
+				headSamplingRate: 1, // сохранять 100% запросов
+				invocationLogs: true,
+				persist: true,
+			},
+			traces: {
+				enabled: false,
+				headSamplingRate: 1,
+				persist: true,
+			},
+			issues: { enabled: false },
+		},
 	},
 });
