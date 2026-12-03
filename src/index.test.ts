@@ -230,3 +230,21 @@ describe("/register", () => {
 		expect(await res.text()).toContain("Unauthorized");
 	});
 });
+
+describe("language switch", () => {
+	it("answers in the new language and translates the menu of this chat only", async () => {
+		const calls = stubTelegram();
+		const { ctx, done } = makeCtx();
+		const own = { ...env, CITY_KV: fakeKv().kv } as Env;
+		await worker.fetch(
+			webhook({ update_id: 6, message: { chat: { id: 5 }, text: "/lang en" } }),
+			own,
+			ctx,
+		);
+		await done();
+		expect(calls.map((c) => c.method)).toEqual(["sendMessage", "setMyCommands"]);
+		expect(calls[0]?.body).toMatchObject({ chat_id: 5, text: "Language set: English" });
+		expect(calls[1]?.body).toMatchObject({ scope: { type: "chat", chat_id: 5 } });
+		expect(JSON.stringify(calls[1]?.body)).toContain("Weather in your city");
+	});
+});

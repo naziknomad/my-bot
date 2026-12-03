@@ -1,5 +1,5 @@
 // берет из бота список команд, кнопок и отвечает
-import { COMMANDS, KEYBOARD, reply, type Reply } from "./bot.ts";
+import { COMMANDS, commands, keyboard, reply, type Reply } from "./bot.ts";
 //tg как курьер для разговора с телеграм, update - сообшение или запрос от пользователя
 import { tg, type Update } from "./telegram.ts";
 
@@ -33,14 +33,22 @@ export async function handleUpdate(update: Update, token: string, kv: KVNamespac
 
 	// спрашивает у reply что ответить, если сломалось пишет "что то не так"
 	const answer = await Promise.try(() => reply(incoming, chatId, kv)).catch((): Reply => ({
-		text: "Что-то пошло не так, попробуйте еще раз",
+		text: "Что-то пошло не так, попробуйте еще раз / Something went wrong, please try again",
+		language: "ru",
 	}));
 	// отвправляет ответ в чат, может даже с кнопками
 	await tg(token, "sendMessage", {
 		chat_id: chatId,
 		text: answer.text,
-		...(answer.withButtons ? { reply_markup: KEYBOARD } : {}),
+		...(answer.withButtons ? { reply_markup: keyboard(answer.language) } : {}),
 	});
+	//после смены языка переводим и кнопку "Меню" - только в этом чате
+	if (answer.updateMenu) {
+		await tg(token, "setMyCommands", {
+			commands: commands(answer.language),
+			scope: { type: "chat", chat_id: chatId },
+		});
+	}
 }
 
 //главная функция worker, приходят запросы из ТГ
