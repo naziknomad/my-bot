@@ -17,7 +17,7 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 // принимает данные от Telegram: сообщение или нажатие на кнопку. */
-export async function handleUpdate(update: Update, token: string): Promise<void> {
+export async function handleUpdate(update: Update, token: string, kv: KVNamespace): Promise<void> {
 	//запрос приходит либо как сообщение, либо как нажатие на кнопку
 	const query = update.callback_query;
 	const incoming = update.message?.text ?? query?.data;
@@ -32,7 +32,7 @@ export async function handleUpdate(update: Update, token: string): Promise<void>
 	if (!incoming || chatId === undefined) return;
 
 	// спрашивает у reply что ответить, если сломалось пишет "что то не так"
-	const answer = await Promise.try(() => reply(incoming)).catch((): Reply => ({
+	const answer = await Promise.try(() => reply(incoming, chatId, kv)).catch((): Reply => ({
 		text: "Что-то пошло не так, попробуйте еще раз",
 	}));
 	// отвправляет ответ в чат, может даже с кнопками
@@ -69,7 +69,7 @@ export default {
 
 			//запуск обработки данных из тг фоново
 			ctx.waitUntil(
-				handleUpdate(update, env.BOT_TOKEN).catch((error: unknown) => {
+				handleUpdate(update, env.BOT_TOKEN, env.CITY_KV).catch((error: unknown) => {
 					console.error("Ошибка обработки:", error instanceof Error ? error.message : error);
 				}),
 			);

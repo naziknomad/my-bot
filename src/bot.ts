@@ -1,4 +1,6 @@
-//Логика бота из ДЗ 9: погода в Алматы и курсы валют. Здесь нет Телеграма и токена - только "что ответить на команду".
+//Логика бота из ДЗ 9: погода в городе пользователя и курсы валют. Здесь нет Телеграма и токена - только "что ответить на команду".
+
+import { loadCity, saveSettings } from "./settings.ts";
 
 interface Weather {
 	current: {
@@ -13,6 +15,18 @@ interface Rates {
 	rates: Record<string, number>;
 }
 
+//город, найденный поиском: правильное название и координаты
+interface Place {
+	name: string;
+	latitude: number;
+	longitude: number;
+}
+
+//погода вместе с названием города, для которого ее спросили
+interface CityWeather extends Weather {
+	name: string;
+}
+
 //ответ бота: текст и нужно ли прикрепить кнопки
 export interface Reply {
 	text: string;
@@ -21,15 +35,29 @@ export interface Reply {
 
 //---------- погода и курсы (то же самое, что в weather-currency.ts) ----------
 
-async function getWeather(): Promise<Weather> {
-	const url =
-		"https://api.open-meteo.com/v1/forecast?latitude=43.24&longitude=76.89&current=temperature_2m,wind_speed_10m";
+//ищем город по названию, если такого нет - вернется undefined
+async function findPlace(city: string): Promise<Place | undefined> {
+	const query = new URLSearchParams({ name: city, count: "1", language: "ru" });
+	const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${query.toString()}`);
+	if (!response.ok) {
+		throw new Error(`open-meteo geocoding: HTTP ${response.status}`);
+	}
+	const data = (await response.json()) as { results?: Place[] };
+	return data.results?.[0];
+}
+
+async function getWeather(city: string): Promise<CityWeather> {
+	const place = await findPlace(city);
+	if (!place) {
+		throw new Error("город не найден");
+	}
+	const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,wind_speed_10m`;
 	const response = await fetch(url);
 	if (!response.ok) {
 		throw new Error(`open-meteo: HTTP ${response.status}`);
 	}
 	const data: Weather = await response.json();
-	return data;
+	return { ...data, name: place.name };
 }
 
 interface UsdEurRates {
@@ -105,9 +133,9 @@ function rate(data: Rates, code: string): number {
 }
 
 //превращаем данные в текст для сообщения
-function formatWeather(weather: Weather): string {
+function formatWeather(weather: CityWeather): string {
 	const { temperature_2m, wind_speed_10m } = weather.current;
-	return `В Алматы сейчас ${temperature_2m} °C\nВетер ${wind_speed_10m} км/ч`;
+	return `${weather.name}: сейчас ${temperature_2m} °C\nВетер ${wind_speed_10m} км/ч`;
 }
 
 export function formatRates({ usd, eur }: UsdEurRates): string {
@@ -125,9 +153,9 @@ const WEATHER_FAILED = "Не удалось получить погоду";
 const RATES_FAILED = "Не удалось получить курс валют";
 
 //команда /weather - только погода (ждем не дольше 5 секунд)
-async function weatherReport(): Promise<string> {
+async function weatherReport(city: string): Promise<string> {
 	try {
-		return formatWeather(await withTimeout(getWeather(), 5000));
+		return formatWeather(await withTimeout(getWeather(city), 5000));
 	} catch (error) {
 		if (error instanceof Error && error.message === "timeout") {
 			return "Сервис погоды отвечает слишком долго, попробуйте позже";
@@ -153,9 +181,9 @@ async function ratesReport(): Promise<string> {
 }
 
 //команда /all - Promise.all: ждем оба запроса, а если упал хотя бы один - не получаем ничего
-async function allReport(): Promise<string> {
+async function allReport(city: string): Promise<string> {
 	try {
-		const [weather, rates] = await Promise.all([getWeather(), getUsdEurRates()]);
+		const [weather, rates] = await Promise.all([getWeather(city), getUsdEurRates()]);
 		return `${formatWeather(weather)}\n\n${formatRates(rates)}\n\nPromise.all: оба запроса выполнены`;
 	} catch {
 		return "Promise.all отклонен: один из запросов не удался, поэтому результата нет";
@@ -163,9 +191,9 @@ async function allReport(): Promise<string> {
 }
 
 //команда /settled - Promise.allSettled: ждем оба запроса, даже если один из них упал
-async function settledReport(): Promise<string> {
+async function settledReport(city: string): Promise<string> {
 	const [weatherResult, currencyResult] = await Promise.allSettled([
-		getWeather(),
+		getWeather(city),
 		getUsdEurRates(),
 	]);
 	const weatherText =
@@ -185,11 +213,11 @@ async function settledReport(): Promise<string> {
 }
 
 //команда /race - Promise.race: погода и курсы бегут наперегонки, показываем того, кто пришел первым
-async function raceReport(): Promise<string> {
+async function raceReport(city: string): Promise<string> {
 	const started = Date.now();
 	try {
 		const winner = await Promise.race([
-			getWeather().then((weather) => ({
+			getWeather(city).then((weather) => ({
 				who: "первой ответила погода",
 				text: formatWeather(weather),
 			})),
@@ -222,9 +250,9 @@ async function anyReport(): Promise<string> {
 }
 
 //команда /chain - цепочка then / catch / finally, внизу показываем какие шаги сработали
-async function chainReport(): Promise<string> {
+async function chainReport(city: string): Promise<string> {
 	const steps: string[] = [];
-	const text = await getWeather()
+	const text = await getWeather(city)
 		.then((weather) => {
 			steps.push("then: данные получены");
 			return formatWeather(weather);
@@ -239,10 +267,43 @@ async function chainReport(): Promise<string> {
 	return `${text}\n\nЦепочка:\n${steps.join("\n")}`;
 }
 
+//---------- город пользователя ----------
+
+export const NO_CITY = "Напиши /city и свой город";
+
+//команда /city Астана - проверяем, что такой город есть, и запоминаем его для этого чата
+async function cityReport(input: string, chatId: number, kv: KVNamespace): Promise<string> {
+	//убираем саму команду (и имя бота после @), остается название города
+	const city = input
+		.trim()
+		.replace(/^\/\S+/, "")
+		.trim();
+	if (!city) return `${NO_CITY}, например: /city Астана`;
+	try {
+		const place = await withTimeout(findPlace(city), 5000);
+		if (!place) return `Город «${city}» не найден, проверьте название`;
+		await saveSettings(kv, chatId, { city });
+		return `Запомнил город: ${place.name}`;
+	} catch {
+		return "Не удалось сохранить город, попробуйте позже";
+	}
+}
+
+//для команд с погодой: берем город из KV, а если его нет - просим назвать
+async function withCity(
+	chatId: number,
+	kv: KVNamespace,
+	report: (city: string) => Promise<string>,
+): Promise<Reply> {
+	const city = await loadCity(kv, chatId);
+	return { text: city ? await report(city) : NO_CITY };
+}
+
 //---------- что показываем пользователю ----------
 
 export const GREETING =
 	"Я показываю погоду и курсы валют.\n\n" +
+	"/city Астана — запомнить ваш город\n" +
 	"/weather — погода\n" +
 	"/rates — курсы валют\n" +
 	"/all — Promise.all\n" +
@@ -254,7 +315,8 @@ export const GREETING =
 
 //это список команд для выпадающего меню (кнопка "Меню" слева от поля ввода)
 export const COMMANDS = [
-	{ command: "weather", description: "Погода в Алматы" },
+	{ command: "city", description: "Запомнить город: /city Астана" },
+	{ command: "weather", description: "Погода в вашем городе" },
 	{ command: "rates", description: "Курсы валют к тенге" },
 	{ command: "all", description: "Promise.all" },
 	{ command: "settled", description: "Promise.allSettled" },
@@ -294,22 +356,24 @@ export function resolveCommand(input: string): string {
 }
 
 //выбираем ответ по команде
-export async function reply(input: string): Promise<Reply> {
+export async function reply(input: string, chatId: number, kv: KVNamespace): Promise<Reply> {
 	switch (resolveCommand(input)) {
+		case "/city":
+			return { text: await cityReport(input, chatId, kv) };
 		case "/weather":
-			return { text: await weatherReport() };
+			return withCity(chatId, kv, weatherReport);
 		case "/rates":
 			return { text: await ratesReport() };
 		case "/all":
-			return { text: await allReport() };
+			return withCity(chatId, kv, allReport);
 		case "/settled":
-			return { text: await settledReport() };
+			return withCity(chatId, kv, settledReport);
 		case "/race":
-			return { text: await raceReport() };
+			return withCity(chatId, kv, raceReport);
 		case "/any":
 			return { text: await anyReport() };
 		case "/chain":
-			return { text: await chainReport() };
+			return withCity(chatId, kv, chainReport);
 		default:
 			return { text: GREETING, withButtons: true };
 	}

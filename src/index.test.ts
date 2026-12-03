@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { fakeKv } from "./fake-kv.ts";
 import worker from "./index.ts";
 
 const TOKEN = "123:TEST_TOKEN";
 const SECRET = "s3cret_value";
-const env = { BOT_TOKEN: TOKEN, WEBHOOK_SECRET: SECRET } as Env;
+const { kv } = fakeKv({ "42": JSON.stringify({ city: "Астана" }) });
+const env = { BOT_TOKEN: TOKEN, WEBHOOK_SECRET: SECRET, CITY_KV: kv } as unknown as Env;
 
 /** Фейковый ExecutionContext: собираем фоновые задачи, чтобы дождаться их в тесте. */
 function makeCtx() {
@@ -26,6 +28,9 @@ function stubTelegram() {
 					ok: true,
 					result: method === "getMe" ? { username: "my_bot" } : true,
 				});
+			}
+			if (url.includes("geocoding-api")) {
+				return Response.json({ results: [{ name: "Астана", latitude: 51.18, longitude: 71.45 }] });
 			}
 			if (url.includes("open-meteo")) {
 				return Response.json({
@@ -115,7 +120,7 @@ describe("/webhook handling", () => {
 		expect(calls[0]?.url).toContain(`/bot${TOKEN}/`);
 		expect(calls[0]?.body).toMatchObject({
 			chat_id: 42,
-			text: "В Алматы сейчас 5 °C\nВетер 3 км/ч",
+			text: "Астана: сейчас 5 °C\nВетер 3 км/ч",
 		});
 	});
 

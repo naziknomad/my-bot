@@ -12,6 +12,8 @@ export default defineConfig({
 			// Любая случайная строка (a-z, A-Z, 0-9, _ и -). Telegram присылает её в заголовке каждого
 			// запроса, так мы отличаем настоящий webhook от чужих запросов. Тоже секрет.
 			WEBHOOK_SECRET: bindings.secret(),
+			// KV namespace my-bot-memory: здесь бот помнит город каждого чата. id - не секрет
+			CITY_KV: bindings.kv({ id: "81b9db439add42f4bbad35981a13783d" }),
 		},
 		// Логи запросов и ошибок: Cloudflare → Workers & Pages → my-bot → Observability
 		observability: {
