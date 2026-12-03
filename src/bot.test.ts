@@ -183,3 +183,34 @@ describe("/city", () => {
 		expect(store.size).toBe(0);
 	});
 });
+
+describe("broken data in KV", () => {
+	const broken = [
+		"это не JSON",
+		"{city: Астана}",
+		"",
+		"null",
+		"[]",
+		'"Астана"',
+		'{"town":"Астана"}',
+		'{"city":5}',
+		'{"city":null}',
+		'{"city":"  "}',
+	];
+
+	it.each(broken)("asks for the city when the value is %j", async (value) => {
+		const calls = vi.fn();
+		vi.stubGlobal("fetch", calls);
+		const { kv } = fakeKv({ [CHAT]: value });
+		expect((await reply("/weather", CHAT, kv)).text).toBe(NO_CITY);
+		expect(calls).not.toHaveBeenCalled();
+	});
+
+	it("/city replaces a broken value with a correct one", async () => {
+		stubServices();
+		const { kv, store } = fakeKv({ [CHAT]: "это не JSON" });
+		await reply("/city Астана", CHAT, kv);
+		expect(store.get("42")).toBe('{"city":"Астана"}');
+		expect((await reply("/weather", CHAT, kv)).text).toContain("Астана: сейчас");
+	});
+});
