@@ -1,5 +1,7 @@
 //Логика бота из ДЗ 9: погода в городе пользователя и курсы валют. Здесь нет Телеграма и токена - только "что ответить на команду".
 
+import { air, clothes } from "./outdoor.ts";
+import { findPlace, localName } from "./places.ts";
 import {
 	type ChatSettings,
 	isAge,
@@ -23,14 +25,6 @@ interface Rates {
 	rates: Record<string, number>;
 }
 
-//город, найденный поиском: номер в справочнике, правильное название и координаты
-interface Place {
-	id: number;
-	name: string;
-	latitude: number;
-	longitude: number;
-}
-
 //погода вместе с названием города, для которого ее спросили
 interface CityWeather extends Weather {
 	name: string;
@@ -45,34 +39,6 @@ export interface Reply {
 }
 
 //---------- погода и курсы (то же самое, что в weather-currency.ts) ----------
-
-//ищем город по названию, если такого нет - вернется undefined
-async function findPlace(city: string): Promise<Place | undefined> {
-	const query = new URLSearchParams({ name: city, count: "1", language: "ru" });
-	const response = await fetch(
-		`https://geocoding-api.open-meteo.com/v1/search?${query.toString()}`,
-	);
-	if (!response.ok) {
-		throw new Error(`open-meteo geocoding: HTTP ${response.status}`);
-	}
-	const data = (await response.json()) as { results?: Place[] };
-	return data.results?.[0];
-}
-
-//поиск понимает названия по-русски только с language=ru,
-//поэтому английское название спрашиваем отдельно по номеру города
-async function localName(place: Place, language: Language): Promise<string> {
-	if (language === "ru") return place.name;
-	try {
-		const url = `https://geocoding-api.open-meteo.com/v1/get?id=${place.id}&language=${language}`;
-		const response = await fetch(url);
-		const data = (await response.json()) as Partial<Place>;
-		return (response.ok && data.name) || place.name;
-	} catch {
-		//не получилось перевести - покажем название как есть
-		return place.name;
-	}
-}
 
 async function getWeather(city: string, language: Language): Promise<CityWeather> {
 	const place = await findPlace(city);
@@ -294,6 +260,11 @@ async function chainReport(city: string, language: Language): Promise<string> {
 	return `${text}\n\n${t.chain}\n${steps.join("\n")}`;
 }
 
+//команды /air и /clothes: ждем не дольше 5 секунд, при ошибке говорим понятным текстом
+async function outdoorReport(report: Promise<string>, failed: string): Promise<string> {
+	return withTimeout(report, 5000).catch(() => failed);
+}
+
 //---------- настройки пользователя ----------
 
 export const NO_CITY = TEXTS.ru.noCity;
@@ -397,6 +368,10 @@ export function keyboard(language: Language) {
 				{ text: t.ratesButton, callback_data: "/rates" },
 			],
 			[
+				{ text: t.airButton, callback_data: "/air" },
+				{ text: t.clothesButton, callback_data: "/clothes" },
+			],
+			[
 				{ text: "👥 Promise.all", callback_data: "/all" },
 				{ text: "📋 allSettled", callback_data: "/settled" },
 			],
@@ -422,6 +397,11 @@ export function resolveCommand(input: string): string {
 	if (text.includes("всё сразу") || text.includes("все сразу") || text.includes("all at once")) {
 		return "/all";
 	}
+	//сначала одежда и воздух: "что надеть в такую погоду" - это вопрос про одежду
+	if (text.includes("надеть") || text.includes("одежд") || /\b(wear|clothes)\b/.test(text)) {
+		return "/clothes";
+	}
+	if (text.includes("воздух") || /\bair\b/.test(text)) return "/air";
 	if (text.includes("погод") || /\bweather\b/.test(text)) return "/weather";
 	if (text.includes("курс") || text.includes("доллар") || /\b(rates?|dollar)\b/.test(text)) {
 		return "/rates";
@@ -456,6 +436,10 @@ export async function reply(input: string, chatId: number, kv: KVNamespace): Pro
 				return await withCity(weatherReport);
 			case "/rates":
 				return answer(await ratesReport(language));
+			case "/air":
+				return await withCity((city) => outdoorReport(air(city, language), t.airFailed));
+			case "/clothes":
+				return await withCity((city) => outdoorReport(clothes(city, language), t.clothesFailed));
 			case "/all":
 				return await withCity(allReport);
 			case "/settled":

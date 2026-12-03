@@ -2,6 +2,29 @@
 
 import type { Language } from "./settings.ts";
 
+//что сейчас на небе
+export type Sky =
+	| "clear"
+	| "cloudy"
+	| "overcast"
+	| "fog"
+	| "drizzle"
+	| "rain"
+	| "shower"
+	| "lightSnow"
+	| "snow"
+	| "thunderstorm";
+
+//оценка воздуха и совет к ней
+interface AirLevel {
+	rating: string;
+	advice: string;
+}
+
+//пять уровней воздуха и семь комплектов одежды, от первого к последнему
+type AirLevels = [AirLevel, AirLevel, AirLevel, AirLevel, AirLevel];
+type Outfits = [string, string, string, string, string, string, string];
+
 const ru = {
 	greeting:
 		"Я показываю погоду и курсы валют.\n\n" +
@@ -12,6 +35,8 @@ const ru = {
 		"/lang en — переключить на английский\n" +
 		"/me — что я о вас помню\n" +
 		"/weather — погода\n" +
+		"/air — качество воздуха\n" +
+		"/clothes — что надеть\n" +
 		"/rates — курсы валют\n" +
 		"/all — Promise.all\n" +
 		"/settled — Promise.allSettled\n" +
@@ -23,6 +48,8 @@ const ru = {
 	commands: [
 		{ command: "city", description: "Запомнить город: /city Астана" },
 		{ command: "weather", description: "Погода в вашем городе" },
+		{ command: "air", description: "Качество воздуха" },
+		{ command: "clothes", description: "Что надеть" },
 		{ command: "rates", description: "Курсы валют к тенге" },
 		{ command: "name", description: "Запомнить имя: /name Анна" },
 		{ command: "country", description: "Запомнить страну: /country Казахстан" },
@@ -62,6 +89,47 @@ const ru = {
 	chainFinally: "finally: запрос завершен",
 	chain: "Цепочка:",
 
+	airButton: "🌫 Воздух",
+	clothesButton: "🧥 Что надеть",
+	air: (city: string, rating: string, index: number, pm25: number, pm10: number, advice: string) =>
+		`${city}: воздух ${rating} (индекс ${index})\nPM2.5: ${pm25} мкг/м³\nPM10: ${pm10} мкг/м³\n${advice}`,
+	airLevels: [
+		{ rating: "хороший 🟢", advice: "Можно спокойно гулять." },
+		{ rating: "нормальный 🟢", advice: "Можно гулять." },
+		{ rating: "средний 🟡", advice: "Людям с чувствительным дыханием лучше не гулять долго." },
+		{ rating: "плохой 🟠", advice: "Лучше меньше нагрузок на улице." },
+		{ rating: "очень плохой 🔴", advice: "Лучше остаться дома." },
+	] as AirLevels,
+	airFailed: "Не удалось получить данные о воздухе",
+	feelsLike: (city: string, temperature: number, sky: string) =>
+		`${city}: ощущается как ${temperature} °C, ${sky}`,
+	advice: (outfit: string) => `Совет: ${outfit}.`,
+	outfits: [
+		"пуховик, термобельё, шарф, закройте лицо",
+		"пуховик, шапка, шарф и тёплая обувь",
+		"тёплая куртка, шапка и перчатки",
+		"куртка и свитер",
+		"лёгкая куртка или кофта",
+		"футболка и лёгкие брюки",
+		"лёгкая одежда и головной убор, возьмите воду",
+	] as Outfits,
+	sky: {
+		clear: "ясно",
+		cloudy: "переменная облачность",
+		overcast: "пасмурно",
+		fog: "туман",
+		drizzle: "морось",
+		rain: "дождь",
+		shower: "ливень",
+		lightSnow: "небольшой снег",
+		snow: "снег",
+		thunderstorm: "гроза",
+	} as Record<Sky, string>,
+	takeUmbrella: "Возьмите зонт.",
+	snowShoes: "Идёт снег: наденьте непромокаемую обувь.",
+	windproof: "Сильный ветер: наденьте непродуваемое.",
+	clothesFailed: "Не удалось подобрать одежду: нет данных о погоде",
+
 	noCity: "Напиши /city и свой город",
 	cityExample: "например: /city Астана",
 	cityNotFound: (city: string) => `Город «${city}» не найден, проверьте название`,
@@ -99,6 +167,8 @@ const en: Texts = {
 		"/lang ru — switch to Russian\n" +
 		"/me — what I remember about you\n" +
 		"/weather — weather\n" +
+		"/air — air quality\n" +
+		"/clothes — what to wear\n" +
 		"/rates — exchange rates\n" +
 		"/all — Promise.all\n" +
 		"/settled — Promise.allSettled\n" +
@@ -110,6 +180,8 @@ const en: Texts = {
 	commands: [
 		{ command: "city", description: "Remember city: /city Astana" },
 		{ command: "weather", description: "Weather in your city" },
+		{ command: "air", description: "Air quality" },
+		{ command: "clothes", description: "What to wear" },
 		{ command: "rates", description: "Exchange rates to tenge" },
 		{ command: "name", description: "Remember name: /name Anna" },
 		{ command: "country", description: "Remember country: /country Kazakhstan" },
@@ -146,6 +218,46 @@ const en: Texts = {
 	chainCatch: "catch: the request failed",
 	chainFinally: "finally: the request is finished",
 	chain: "Chain:",
+
+	airButton: "🌫 Air",
+	clothesButton: "🧥 What to wear",
+	air: (city, rating, index, pm25, pm10, advice) =>
+		`${city}: air is ${rating} (index ${index})\nPM2.5: ${pm25} µg/m³\nPM10: ${pm10} µg/m³\n${advice}`,
+	airLevels: [
+		{ rating: "good 🟢", advice: "Enjoy your walk." },
+		{ rating: "fair 🟢", advice: "It is fine to walk outside." },
+		{ rating: "moderate 🟡", advice: "People with sensitive breathing should keep walks short." },
+		{ rating: "poor 🟠", advice: "Better to reduce activity outdoors." },
+		{ rating: "very poor 🔴", advice: "Better to stay indoors." },
+	],
+	airFailed: "Could not get the air quality",
+	feelsLike: (city, temperature, sky) => `${city}: feels like ${temperature} °C, ${sky}`,
+	advice: (outfit) => `Advice: ${outfit}.`,
+	outfits: [
+		"a down jacket, thermal underwear, a scarf, cover your face",
+		"a down jacket, a hat, a scarf and warm boots",
+		"a warm jacket, a hat and gloves",
+		"a jacket and a sweater",
+		"a light jacket or a sweatshirt",
+		"a T-shirt and light trousers",
+		"light clothes and a sun hat, take some water",
+	],
+	sky: {
+		clear: "clear sky",
+		cloudy: "partly cloudy",
+		overcast: "overcast",
+		fog: "fog",
+		drizzle: "drizzle",
+		rain: "rain",
+		shower: "heavy showers",
+		lightSnow: "light snow",
+		snow: "snow",
+		thunderstorm: "thunderstorm",
+	},
+	takeUmbrella: "Take an umbrella.",
+	snowShoes: "It is snowing: wear waterproof shoes.",
+	windproof: "Strong wind: wear something windproof.",
+	clothesFailed: "Could not suggest clothes: no weather data",
 
 	noCity: "Send /city and your city",
 	cityExample: "for example: /city Astana",
