@@ -38,7 +38,9 @@ export interface Reply {
 //ищем город по названию, если такого нет - вернется undefined
 async function findPlace(city: string): Promise<Place | undefined> {
 	const query = new URLSearchParams({ name: city, count: "1", language: "ru" });
-	const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${query.toString()}`);
+	const response = await fetch(
+		`https://geocoding-api.open-meteo.com/v1/search?${query.toString()}`,
+	);
 	if (!response.ok) {
 		throw new Error(`open-meteo geocoding: HTTP ${response.status}`);
 	}
